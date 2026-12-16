@@ -1,6 +1,6 @@
 {
   "name": "oct-shift-on-shift-virt",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "description": "Community project. Deploy standalone OpenShift clusters on KubeVirt VMs. Not officially supported by Red Hat.",
   "private": true,
   "license": "Apache-2.0",
@@ -45,7 +45,7 @@
   },
   "consolePlugin": {
     "name": "oct-shift-on-shift-virt",
-    "version": "0.8.2",
+    "version": "0.8.3",
     "displayName": "Shift-on-Shift Virt",
     "description": "Deploy standalone OpenShift clusters on KubeVirt VMs",
     "exposedModules": {

@@ -390,7 +390,7 @@ spec:
     spec:
       containers:
       - name: plugin
-        image: quay.io/openshift-community-tools/oct-shift-on-shift-virt:0.8.2-ocp4.22
+        image: quay.io/openshift-community-tools/oct-shift-on-shift-virt:0.8.3-ocp4.22
         ports:
         - containerPort: 9443
           protocol: TCP
@@ -469,7 +469,7 @@ spec:
       serviceAccountName: sos-orchestrator
       containers:
       - name: orchestrator
-        image: quay.io/openshift-community-tools/oct-shift-on-shift-virt-orchestrator:0.8.2-ocp4.22
+        image: quay.io/openshift-community-tools/oct-shift-on-shift-virt-orchestrator:0.8.3-ocp4.22
         imagePullPolicy: Always
         ports:
         - name: https
