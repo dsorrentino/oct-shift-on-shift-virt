@@ -170,7 +170,13 @@ func (s *StepExecutor) configureNodes(ctx context.Context, nc *crd.NestedCluster
 	jobName := nc.Spec.ClusterName + "-configure-nodes"
 	backoffLimit := int32(6) // absorbs an SCC cache-lag miss or a transient pull error
 	deadlineSec := int64(2400)
-	ttl := int32(604800)
+	// A finished pod in a primary-UDN namespace keeps its default-network IP
+	// in OVN-Kubernetes' udn-pod-default-ips-v4 set until the pod object is
+	// deleted (OCPBUGS-153526); host traffic to a pod that later reuses the
+	// IP is dropped. A successful run is deleted below once its logs are
+	// read; this TTL only bounds a failed run kept for inspection (it was
+	// one week).
+	ttl := int32(3600)
 	job := &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      jobName,
@@ -245,6 +251,18 @@ func (s *StepExecutor) configureNodes(ctx context.Context, nc *crd.NestedCluster
 		log.Info("could not read configure-nodes job logs", "error", err.Error())
 	}
 	s.applyRendezvousFindings(ctx, nc, logs, log)
+	// Everything the orchestrator needs from the run is in these logs (read
+	// only here; nothing reads them later): keep the verdict lines in the
+	// orchestrator log, then delete the Job and its Completed pod (see the
+	// TTL above). Logs that could not be read are left to the TTL.
+	if err == nil {
+		for _, line := range configureNodesVerdicts(logs) {
+			log.Info("configure-nodes result", "line", line)
+		}
+		if derr := s.client.DeleteJob(ctx, clusterNs, jobName); derr != nil {
+			log.Info("could not delete the finished configure-nodes job (its TTL removes it)", "error", derr.Error())
+		}
+	}
 
 	// The nodes answered SSH and the assisted agents are registered, so the
 	// console can stop showing them as "Pending".
@@ -386,6 +404,20 @@ func (s *StepExecutor) ensurePullSecretOnSA(ctx context.Context, namespace, saNa
 }
 
 var rendezvousRe = regexp.MustCompile(`RENDEZVOUS_IP=(\S+)`)
+
+// configureNodesVerdicts returns the configure-nodes log lines worth keeping
+// once the Job is deleted: the rendezvous probe and installer-args verdicts.
+func configureNodesVerdicts(logs string) []string {
+	var out []string
+	for _, line := range strings.Split(logs, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "RENDEZVOUS_IP=") || strings.HasPrefix(line, "INSTALLER_ARGS_RESULT:") ||
+			strings.HasPrefix(line, "WARN: /etc/assisted/sos-installer-args.result absent") {
+			out = append(out, line)
+		}
+	}
+	return out
+}
 
 // applyRendezvousFindings extracts the discovered rendezvous IP from the job
 // logs, records it on status, and repairs the installer-state secret when it

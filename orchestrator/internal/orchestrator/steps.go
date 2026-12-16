@@ -2934,25 +2934,47 @@ func (s *StepExecutor) DeleteCluster(ctx context.Context, nc *crd.NestedCluster)
 		log.Info("could not delete the CSI pv-reader binding (non-fatal)", "error", err.Error())
 	}
 
-	// Only our own (labelled) cUDN is deleted; a same-named network that isn't
-	// ours is left in place.
-	if err := s.client.DeleteCUDN(ctx, nc.Spec.ClusterName); err != nil {
-		log.Info("cUDN not deleted (non-fatal)", "error", err.Error())
-	}
-	// Only delete the namespace if this cluster created it. A namespace that
-	// existed before (or belongs to another cluster) is left alone: deleting
-	// spec.namespace unconditionally could wipe any namespace named in a CR.
-	if ns, err := s.client.Clientset.CoreV1().Namespaces().Get(ctx, clusterNs, metav1.GetOptions{}); err == nil {
-		if k8s.NamespaceOwnedBy(ns.Labels, nc.Spec.ClusterName) {
+	// Pods first, then the namespace, then the cUDN (teardown.go,
+	// OCPBUGS-153526): the cUDN is never deleted while a pod attached to it
+	// exists. Only delete the namespace if this cluster created it. A
+	// namespace that existed before (or belongs to another cluster) is left
+	// alone: deleting spec.namespace unconditionally could wipe any namespace
+	// named in a CR.
+	ns, err := s.client.Clientset.CoreV1().Namespaces().Get(ctx, clusterNs, metav1.GetOptions{})
+	switch {
+	case apierrors.IsNotFound(err):
+		// Nothing left that could use the network.
+	case err != nil:
+		return fmt.Errorf("checking cluster namespace before deletion: %w", err)
+	default:
+		owned := k8s.NamespaceOwnedBy(ns.Labels, nc.Spec.ClusterName)
+		if err := s.drainClusterNamespace(ctx, nc, owned, log); err != nil {
+			return fmt.Errorf("stopping cluster workloads: %w", err)
+		}
+		if owned {
 			if err := s.client.DeleteNamespaceForce(ctx, clusterNs, 3*time.Minute); err != nil {
-				return fmt.Errorf("deleting cluster namespace: %w", err)
+				return fmt.Errorf("deleting cluster namespace (its ClusterUserDefinedNetwork is kept until it is gone): %w", err)
 			}
 		} else {
 			log.Info("namespace not created by this cluster; leaving it in place", "namespace", clusterNs,
 				"owner_label", ns.Labels[k8s.NamespaceOwnerLabel])
+			// Pods that are not ours still sit on the network: keep it.
+			if busy, perr := s.namespaceHasPods(ctx, clusterNs); busy {
+				reason := "pods not managed by this cluster still run in the namespace"
+				if perr != nil {
+					reason = "could not check the namespace for pods: " + perr.Error()
+				}
+				log.Info("cUDN not deleted (non-fatal): "+reason, "namespace", clusterNs, "cudn", nc.Spec.ClusterName)
+				log.Info("cluster resources deleted")
+				return nil
+			}
 		}
-	} else if !apierrors.IsNotFound(err) {
-		return fmt.Errorf("checking cluster namespace before deletion: %w", err)
+	}
+
+	// Only our own (labelled) cUDN is deleted; a same-named network that isn't
+	// ours is left in place.
+	if err := s.client.DeleteCUDN(ctx, nc.Spec.ClusterName); err != nil {
+		log.Info("cUDN not deleted (non-fatal)", "error", err.Error())
 	}
 
 	log.Info("cluster resources deleted")
