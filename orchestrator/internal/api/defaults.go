@@ -61,6 +61,9 @@ func (s *Server) getLabDefaults(w http.ResponseWriter, r *http.Request) {
 type quickPlan struct {
 	Spec     crd.NestedClusterSpec `json:"spec"`
 	Problems []string              `json:"problems"`
+	// hasPullSecret: the lab defaults hold a valid pull secret (re-checked
+	// when a master changes the distribution).
+	hasPullSecret bool
 }
 
 // planQuickCluster builds the quick cluster for name ("" = suggest one).
@@ -98,7 +101,7 @@ func (s *Server) planQuickCluster(ctx context.Context, name string) (quickPlan, 
 	if problems == nil {
 		problems = []string{}
 	}
-	return quickPlan{Spec: spec, Problems: problems}, nil
+	return quickPlan{Spec: spec, Problems: problems, hasPullSecret: d.pullSecretValid}, nil
 }
 
 func (s *Server) previewQuickCluster(w http.ResponseWriter, r *http.Request) {

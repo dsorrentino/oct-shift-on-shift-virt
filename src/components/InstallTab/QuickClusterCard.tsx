@@ -1,5 +1,6 @@
 import React, { FC, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { productName, virtProductName } from '../../utils/distribution';
 import { useNavigate } from 'react-router-dom-v5-compat';
 import {
   Alert,
@@ -131,11 +132,12 @@ const QuickClusterCard: FC<Props> = ({ onOpenDefaults, refreshKey = 0 }) => {
             {s && plan?.problems.length === 0 && (
               <span>
                 {t(
-                  '3 nodes × {{cores}} vCPU / {{mem}} GiB / {{disk}} GiB · OpenShift {{ver}} · {{domain}} · API {{api}} · Ingress {{ingress}} · pool {{pool}}',
+                  '3 nodes × {{cores}} vCPU / {{mem}} GiB / {{disk}} GiB · {{product}} {{ver}} · {{domain}} · API {{api}} · Ingress {{ingress}} · pool {{pool}}',
                   {
                     cores: String(s.masters?.cpuCores),
                     mem: String(s.masters?.memoryGi),
                     disk: String(s.masters?.diskGi),
+                    product: productName(s.distribution),
                     ver: s.ocpVersion,
                     domain: s.baseDomain,
                     api: s.externalAccess?.apiIP,
@@ -144,7 +146,7 @@ const QuickClusterCard: FC<Props> = ({ onOpenDefaults, refreshKey = 0 }) => {
                   },
                 )}
                 {s.virtualization?.enabled
-                  ? ` · ${t('nested storage + OpenShift Virtualization')}`
+                  ? ` · ${t('nested storage + {{virt}}', { virt: virtProductName(s.distribution) })}`
                   : s.storage?.enabled
                     ? ` · ${t('nested storage (KubeVirt CSI)')}`
                     : ''}

@@ -1,3 +1,4 @@
+import type { Distribution } from '../../utils/distribution';
 export interface NodeSizing {
   count: number;
   cpuCores: number;
@@ -103,6 +104,8 @@ export interface ClusterConfig {
   baseDomain: string;
   namespace: string;
   ocpVersion: string;
+  /** '' = OpenShift, 'OKD' = the community distribution (no Red Hat pull secret needed). */
+  distribution: Distribution;
   topology: 'compact' | 'ha' | 'custom';
   masters: NodeSizing;
   workers: NodeSizing;
@@ -178,6 +181,7 @@ export const DEFAULT_CLUSTER_CONFIG: ClusterConfig = {
   baseDomain: '',
   namespace: '',
   ocpVersion: '',
+  distribution: '',
   topology: 'compact',
   masters: { count: 3, cpuCores: 8, memoryGi: 32, diskGi: 120 },
   workers: { count: 0, cpuCores: 4, memoryGi: 16, diskGi: 120 },

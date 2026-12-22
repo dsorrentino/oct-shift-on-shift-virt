@@ -1,5 +1,6 @@
 import React, { FC } from 'react';
 import { useTranslation } from 'react-i18next';
+import { isOKD } from '../../utils/distribution';
 import {
   Alert,
   Form,
@@ -28,11 +29,12 @@ const CredentialsStep: FC<Props> = ({ config, onChange, labDefaults }) => {
   const { t } = useTranslation(I18N);
 
   const pullErr = config.pullSecret ? validatePullSecret(config.pullSecret) : undefined;
+  const okd = isOKD(config.distribution);
   const sshErr = config.sshKey ? validateSSHKey(config.sshKey) : undefined;
 
   return (
     <Form className="sos-form">
-      <FormGroup label={t('Pull Secret')} isRequired={!labDefaults?.pullSecretSet} fieldId="pull-secret">
+      <FormGroup label={t('Pull Secret')} isRequired={!okd && !labDefaults?.pullSecretSet} fieldId="pull-secret">
         <TextArea
           id="pull-secret"
           value={config.pullSecret}
@@ -41,9 +43,11 @@ const CredentialsStep: FC<Props> = ({ config, onChange, labDefaults }) => {
           rows={6}
           resizeOrientation="vertical"
           placeholder={
-            labDefaults?.pullSecretSet
-              ? t('Leave empty to use the lab default pull secret')
-              : '{"auths":{"cloud.openshift.com":{"auth":"..."},...}}'
+            okd
+              ? t('Optional for OKD')
+              : labDefaults?.pullSecretSet
+                ? t('Leave empty to use the lab default pull secret')
+                : '{"auths":{"cloud.openshift.com":{"auth":"..."},...}}'
           }
         />
         <FormHelperText>
@@ -51,16 +55,20 @@ const CredentialsStep: FC<Props> = ({ config, onChange, labDefaults }) => {
             <HelperTextItem variant={pullErr ? 'error' : 'default'}>
               {pullErr || (
                 <>
-                  {labDefaults?.pullSecretSet
-                    ? t('Leave empty to use the lab default, or paste a pull secret for this cluster only. ')
-                    : t('Paste your Red Hat pull secret JSON. ')}
-                  <a
-                    href="https://console.redhat.com/openshift/install/metal/agent-based"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    {t('Get your pull secret from Red Hat')}
-                  </a>
+                  {okd
+                    ? t('OKD needs no pull secret: its release images are public, and the lab default pull secret (for OpenShift clusters) is not used. Paste one only if the cluster must pull from a private registry.')
+                    : labDefaults?.pullSecretSet
+                      ? t('Leave empty to use the lab default, or paste a pull secret for this cluster only. ')
+                      : t('Paste your Red Hat pull secret JSON. ')}
+                  {!okd && (
+                    <a
+                      href="https://console.redhat.com/openshift/install/metal/agent-based"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {t('Get your pull secret from Red Hat')}
+                    </a>
+                  )}
                 </>
               )}
             </HelperTextItem>

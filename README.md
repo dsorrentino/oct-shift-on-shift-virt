@@ -17,6 +17,7 @@ Validated on OpenShift **4.22** (PatternFly 6), installing nested OpenShift 4.22
 - **IP Pools** — admins list the free addresses of an external VLAN once; the wizard then offers them, shows which are free, and the orchestrator refuses an address another cluster already uses.
 - **Install wizard** — Cluster Basics, Topology, VM Sizing, Node Naming, Network, External Access, Storage, Credentials (including the optional graphical bastion), then Review & Edit Configs for the generated `install-config` / `agent-config`.
 - **Latest OpenShift releases** — pick OpenShift 5.0 or 4.22 and the cluster installs the newest release of that version when the install starts (e.g. 4.22 → 4.22.22), looked up in the OpenShift update graph; an exact release such as `4.22.14` also works through the API. The wizard shows which release each version currently means. Older minors are not offered (not tested with this tool).
+- **OpenShift or OKD** — choose the distribution per cluster (wizard) or for quick clusters (Lab Defaults). OKD, the community distribution, installs OKD 5.0 or 4.22 (the newest `X.Y.0-okd-scos.N` release from `quay.io/okd/scos-release`) and needs no Red Hat pull secret; its optional nested virtualization is the community KubeVirt HyperConverged operator.
 - **Fully automated agent-based install** — no manual steps on the nested nodes; progress, a deployment log and per-node lifecycle are shown on the cluster page.
 - **Network plugin choice** — OVN-Kubernetes (default), or open-source **Calico** or **Cilium** (latest or previous release) for nested OpenShift 4.22 and later. Their images come from the public upstream registries, so this needs internet access; Red Hat does not support these combinations.
 - **Isolated networking** — each nested cluster gets its own namespace on a Layer2 primary user-defined network, with deterministic node addresses reserved up front.
@@ -55,12 +56,12 @@ Each phase is idempotent and the current phase is stored on the resource, so the
 
 ## Requirements
 
-- **OpenShift Virtualization**, with the `l2bridge` network binding plugin registered:
+- **OpenShift Virtualization** (on an OKD host: the community KubeVirt HyperConverged operator), with the `l2bridge` network binding plugin registered:
   `oc get kubevirt -A -o jsonpath='{.items[0].spec.configuration.network.binding}'`
 - A **StorageClass that binds ReadWriteMany Block volumes** (nested root disks; needed for live migration).
 - An **external network** (a NetworkAttachmentDefinition) plus two free static addresses on it, for the nested API and ingress VIPs.
-- The `centos-stream9` DataSource in `openshift-virtualization-os-images` (bastion base image; override with `BASTION_BASE_IMAGE`).
-- A Red Hat **pull secret** and an SSH public key. The orchestrator generates its own automation key pair; your key stays authorised on the nodes.
+- The `centos-stream9` DataSource in `openshift-virtualization-os-images`, or `kubevirt-os-images` on an OKD host (bastion base image; override with `BASTION_BASE_IMAGE` and `BASTION_BASE_IMAGE_NAMESPACE`).
+- A Red Hat **pull secret** (OpenShift clusters only; OKD needs none) and an SSH public key. The orchestrator generates its own automation key pair; your key stays authorised on the nodes.
 - Capacity for the masters you size in the wizard, plus the bastion (1 vCPU / 2 GiB, or 2 vCPU / 4 GiB with the desktop).
 
 ## Nested storage and virtualization (optional)
@@ -68,7 +69,7 @@ Each phase is idempotent and the current phase is stored on the resource, so the
 Two checkboxes on the wizard's Storage step:
 
 - **Persistent storage for the nested cluster** — installs the KubeVirt CSI driver in split mode. The nested cluster gets a default `kubevirt-csi` StorageClass. Each nested PVC becomes a DataVolume on the host StorageClass you pick, hot-plugged into the node VM that needs it.
-- **OpenShift Virtualization in the nested cluster** — also installs OpenShift Virtualization from `redhat-operators` and points CDI at `kubevirt-csi`. Implies storage.
+- **OpenShift Virtualization in the nested cluster** — also installs OpenShift Virtualization from `redhat-operators` and points CDI at `kubevirt-csi`. Implies storage. On **OKD** clusters it installs the community KubeVirt HyperConverged operator instead, from the cluster's own catalogs (`community-operators` on OKD 5.0 and 4.22). If no catalog offers it, Shift-on-Shift adds the public OperatorHub.io catalog (`operatorhubio-catalog`, `quay.io/operatorhubio/catalog:latest`), which stays in the nested cluster. Both subscriptions use Automatic approval, so the operator upgrades as its catalog publishes new versions; set the Subscription to Manual to hold upgrades (re-runs keep that).
 
 Requirements on the host:
 
@@ -137,6 +138,7 @@ Orchestrator environment variables (all optional unless noted):
 | `EDGE_PROXY_VLAN_IP`, `EDGE_PROXY_NAD` | Enable the API host route. Static address and `<namespace>/<name>` of the external NAD. Both empty = off. |
 | `EDGE_PROXY_IMAGE` | Edge proxy image (default HAProxy). |
 | `BASTION_BASE_IMAGE` | DataSource for the bastion (default `centos-stream9`). |
+| `BASTION_BASE_IMAGE_NAMESPACE` | Namespace of that DataSource (default: `openshift-virtualization-os-images` if it exists, else `kubevirt-os-images`). |
 | `SSH_HELPER_IMAGE` | Image for in-namespace SSH jobs. |
 
 ## Known limitations

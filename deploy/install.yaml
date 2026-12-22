@@ -451,7 +451,7 @@ metadata:
     app.kubernetes.io/part-of: oct-shift-on-shift-virt
   annotations:
     # Settings an admin sets for this cluster; the storefront keeps their values on Update.
-    communitytools.io/preserve-env: AUTH_MODE,EDGE_PROXY_VLAN_IP,EDGE_PROXY_NAD,EDGE_PROXY_VLAN_PREFIX,BASTION_BASE_IMAGE,DNS_VM_BASE_IMAGE,RELEASE_GRAPH_URL,RELEASE_ARCH
+    communitytools.io/preserve-env: AUTH_MODE,EDGE_PROXY_VLAN_IP,EDGE_PROXY_NAD,EDGE_PROXY_VLAN_PREFIX,BASTION_BASE_IMAGE,BASTION_BASE_IMAGE_NAMESPACE,DNS_VM_BASE_IMAGE,RELEASE_GRAPH_URL,RELEASE_ARCH
 spec:
   replicas: 1
   # One orchestrator at a time: during a rolling update two would drive the

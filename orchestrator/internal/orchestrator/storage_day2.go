@@ -48,7 +48,7 @@ func (s *StepExecutor) EnableStorage(ctx context.Context, nc *crd.NestedCluster)
 		}
 	}
 	if c := meta.FindStatusCondition(nc.Status.Conditions, conditionStorageReady); c != nil && c.Status == metav1.ConditionTrue {
-		s.setProgress(ctx, nc, "Installing OpenShift Virtualization in the nested cluster")
+		s.setProgress(ctx, nc, "Installing "+virtProduct(nc)+" in the nested cluster")
 	}
 	return s.configureVirtualization(ctx, nc)
 }
@@ -322,7 +322,7 @@ func enableStorageSummary(nc *crd.NestedCluster) string {
 	}
 	msg := "Ready; " + part(conditionStorageReady, "nested storage")
 	if nc.Spec.Virtualization.Enabled {
-		msg += "; " + part(conditionVirtualizationReady, "OpenShift Virtualization")
+		msg += "; " + part(conditionVirtualizationReady, virtProduct(nc))
 	}
 	return msg
 }

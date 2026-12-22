@@ -20,6 +20,7 @@ func ApplyMaster(spec *NestedClusterSpec, master *NestedCluster) error {
 	spec.Infra = m.Infra
 	spec.NodeNames = m.NodeNames
 	spec.OCPVersion = m.OCPVersion
+	spec.Distribution = m.Distribution
 	spec.StorageClassName = m.StorageClassName
 	// Nested storage and virtualization are not part of the master: the clone
 	// adds them after it is ready (ConfigureStorage/ConfigureVirtualization in

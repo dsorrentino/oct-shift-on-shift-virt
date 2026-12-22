@@ -118,6 +118,25 @@ func ApplyQuickOverrides(spec *NestedClusterSpec, o QuickOverrides) []string {
 	return problems
 }
 
+// NoLabPullSecret is the quick-cluster problem for an OpenShift cluster when
+// the lab defaults hold no pull secret (OKD needs none).
+const NoLabPullSecret = "the lab defaults have no pull secret"
+
+// PullSecretProblems recomputes NoLabPullSecret for spec's distribution (an
+// Express clone takes its master's distribution after BuildQuickSpec ran).
+func PullSecretProblems(problems []string, spec NestedClusterSpec, hasPullSecret bool) []string {
+	out := make([]string, 0, len(problems)+1)
+	for _, p := range problems {
+		if p != NoLabPullSecret {
+			out = append(out, p)
+		}
+	}
+	if !hasPullSecret && spec.Dist() != release.OKD {
+		out = append(out, NoLabPullSecret)
+	}
+	return out
+}
+
 // BuildQuickSpec builds a compact 3-node cluster from the lab defaults and the
 // default IP pool's free addresses. Credentials are left empty on purpose:
 // the orchestrator takes them from the lab defaults Secret, so the pull secret
@@ -131,8 +150,13 @@ func BuildQuickSpec(name string, s LabSettings, hasPullSecret bool, pool *IPPool
 	if err := ValidateClusterName(name); err != nil {
 		problems = append(problems, err.Error())
 	}
-	if !hasPullSecret {
-		problems = append(problems, "the lab defaults have no pull secret")
+	dist, derr := release.ParseDistribution(s.Distribution)
+	if derr != nil {
+		problems = append(problems, "lab defaults: "+derr.Error())
+	}
+	// OKD needs no Red Hat pull secret (the orchestrator uses OKD's placeholder).
+	if !hasPullSecret && dist != release.OKD {
+		problems = append(problems, NoLabPullSecret)
 	}
 	// Same minimums as the NestedCluster CRD (masters).
 	if s.MasterCores < 4 || s.MasterMemoryGi < 16 || s.MasterDiskGi < 120 {
@@ -143,8 +167,8 @@ func BuildQuickSpec(name string, s LabSettings, hasPullSecret bool, pool *IPPool
 		problems = append(problems, "the lab defaults have no base domain")
 	}
 	if strings.TrimSpace(s.OCPVersion) == "" {
-		problems = append(problems, "the lab defaults have no OpenShift version")
-	} else if err := release.Supported(s.OCPVersion); err != nil {
+		problems = append(problems, "the lab defaults have no "+dist.Product()+" version")
+	} else if err := release.SupportedFor(dist, s.OCPVersion); err != nil {
 		problems = append(problems, "lab defaults: "+err.Error())
 	}
 	if s.IPPool == "" {
@@ -170,7 +194,13 @@ func BuildQuickSpec(name string, s LabSettings, hasPullSecret bool, pool *IPPool
 		Namespace:   name + "-ns",
 		OCPVersion:  strings.TrimSpace(s.OCPVersion),
 		Topology:    "compact",
-		Masters:     NodeSizing{Count: 3, CPUCores: s.MasterCores, MemoryGi: s.MasterMemoryGi, DiskGi: s.MasterDiskGi},
+		Distribution: func() string {
+			if dist == release.OKD {
+				return string(release.OKD)
+			}
+			return ""
+		}(),
+		Masters: NodeSizing{Count: 3, CPUCores: s.MasterCores, MemoryGi: s.MasterMemoryGi, DiskGi: s.MasterDiskGi},
 		// The CRD requires sizes even for zero-count pools; same values as the wizard.
 		Workers: NodeSizing{Count: 0, CPUCores: 4, MemoryGi: 16, DiskGi: 120},
 		Infra:   NodeSizing{Count: 0, CPUCores: 4, MemoryGi: 16, DiskGi: 120},

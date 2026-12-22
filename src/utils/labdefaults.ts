@@ -27,6 +27,8 @@ export const SecretModel: K8sModel = {
 export type LabSettings = {
   baseDomain?: string;
   ocpVersion?: string;
+  /** Distribution of quick clusters: '' / undefined = OpenShift, 'OKD'. */
+  distribution?: string;
   storageClassName?: string;
   ipPool?: string;
   masterCores?: number;

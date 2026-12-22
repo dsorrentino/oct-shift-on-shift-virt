@@ -58,8 +58,10 @@ export const fetchNADs = (namespaces?: string[]): Promise<unknown> => {
   return consoleFetchJSON(`${PROXY_BASE}/api/v1/nads${params}`);
 };
 
-export const fetchOCPVersions = (): Promise<unknown> =>
-  consoleFetchJSON(`${PROXY_BASE}/api/v1/ocp-versions`);
+export const fetchOCPVersions = (distribution?: string): Promise<unknown> =>
+  consoleFetchJSON(
+    `${PROXY_BASE}/api/v1/ocp-versions${distribution ? `?distribution=${encodeURIComponent(distribution)}` : ''}`,
+  );
 
 export const fetchNetworkPlugins = (): Promise<unknown> =>
   consoleFetchJSON(`${PROXY_BASE}/api/v1/network-plugins`);

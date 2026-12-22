@@ -1,6 +1,7 @@
 import React, { FC, useCallback, useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom-v5-compat';
 import { useTranslation } from 'react-i18next';
+import { productName, virtProductName } from '../../utils/distribution';
 import { ListPageHeader } from '@openshift-console/dynamic-plugin-sdk';
 import {
   Alert,
@@ -57,6 +58,8 @@ interface ClusterDetail {
     namespace?: string;
     baseDomain: string;
     ocpVersion: string;
+    /** 'OKD' for OKD clusters; empty = OpenShift. */
+    distribution?: string;
     topology: string;
     network?: {
       networkType?: string;
@@ -508,7 +511,7 @@ const ClusterDetailPage: FC = () => {
                   <DescriptionListDescription>{status.ingressDomain}</DescriptionListDescription>
                 </DescriptionListGroup>
                 <DescriptionListGroup>
-                  <DescriptionListTerm>{t('OpenShift version')}</DescriptionListTerm>
+                  <DescriptionListTerm>{t('{{product}} version', { product: productName(cluster.spec.distribution) })}</DescriptionListTerm>
                   <DescriptionListDescription>
                     {status.releaseVersion || cluster.spec.ocpVersion}
                   </DescriptionListDescription>
@@ -527,7 +530,9 @@ const ClusterDetailPage: FC = () => {
                   const ok = c.status === 'True';
                   return (
                     <DescriptionListGroup key={type}>
-                      <DescriptionListTerm>{t(label)}</DescriptionListTerm>
+                      <DescriptionListTerm>
+                        {type === 'VirtualizationReady' ? virtProductName(cluster.spec.distribution) : t(label)}
+                      </DescriptionListTerm>
                       <DescriptionListDescription>
                         <Label color={ok ? 'green' : 'orange'}>{ok ? t('Ready') : t('Not ready')}</Label>{' '}
                         {c.message}
@@ -557,7 +562,7 @@ const ClusterDetailPage: FC = () => {
                 {canAddVirtualization && (
                   <SplitItem>
                     <Button variant="secondary" onClick={() => setEnableDialog('virtualization')}>
-                      {t('Add OpenShift Virtualization')}
+                      {t('Add {{virt}}', { virt: virtProductName(cluster.spec.distribution) })}
                     </Button>
                   </SplitItem>
                 )}
@@ -668,6 +673,7 @@ const ClusterDetailPage: FC = () => {
         <EnableStorageModal
           clusterName={name}
           virtualization={enableDialog === 'virtualization'}
+          virtName={virtProductName(cluster?.spec.distribution)}
           storageReady={storageReady}
           nodeCount={nodeCount}
           onClose={() => setEnableDialog(undefined)}

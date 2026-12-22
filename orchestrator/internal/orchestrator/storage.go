@@ -170,7 +170,7 @@ func (s *StepExecutor) configureVirtualization(ctx context.Context, nc *crd.Nest
 	log := s.logger.WithCluster(nc.Spec.ClusterName).WithComponent("virtualization")
 	if c := meta.FindStatusCondition(nc.Status.Conditions, conditionStorageReady); c == nil || c.Status != metav1.ConditionTrue {
 		msg := "skipped: nested storage is not ready, and virtual machines need it"
-		log.Error("OpenShift Virtualization not installed", "reason", msg)
+		log.Error(virtProduct(nc)+" not installed", "reason", msg)
 		setCondition(nc, conditionVirtualizationReady, metav1.ConditionFalse, "StorageNotReady", msg)
 		s.updateCRStatus(ctx, nc)
 		return nil
@@ -189,13 +189,14 @@ func (s *StepExecutor) configureVirtualization(ctx context.Context, nc *crd.Nest
 		_, err = s.runStorageJob(ctx, nc, nc.Spec.ClusterName+"-configure-virtualization", "configure-virtualization.sh", []corev1.EnvVar{
 			{Name: "INFRA_VSC", Value: vsc},
 			{Name: "NESTED_CPS", Value: string(cps)},
-		}, 75*time.Minute)
+			{Name: "VIRT_DIST", Value: string(nc.Spec.Dist())},
+		}, 105*time.Minute) // the script's waits add up to ~80 min, ~100 on OKD (catalog waits)
 	}
 	if err != nil {
-		log.Error("OpenShift Virtualization not configured (cluster still healthy)", "error", err.Error())
+		log.Error(virtProduct(nc)+" not configured (cluster still healthy)", "error", err.Error())
 		setCondition(nc, conditionVirtualizationReady, metav1.ConditionFalse, "ConfigureFailed", err.Error())
 	} else {
-		msg := "OpenShift Virtualization installed; VM disks use kubevirt-csi (host " + sc + ")"
+		msg := virtProduct(nc) + " installed; VM disks use kubevirt-csi (host " + sc + ")"
 		log.Info("nested virtualization ready")
 		setCondition(nc, conditionVirtualizationReady, metav1.ConditionTrue, "Installed", msg)
 	}
@@ -727,3 +728,7 @@ func lastFatal(logs string) string {
 	}
 	return ""
 }
+
+// virtProduct names what ConfigureVirtualization installs in the nested
+// cluster (release.Distribution.VirtProduct).
+func virtProduct(nc *crd.NestedCluster) string { return nc.Spec.Dist().VirtProduct() }

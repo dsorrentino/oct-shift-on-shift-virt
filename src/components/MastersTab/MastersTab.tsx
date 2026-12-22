@@ -1,5 +1,6 @@
 import React, { FC, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { productName } from '../../utils/distribution';
 import {
   Alert,
   Button,
@@ -181,7 +182,7 @@ const MastersTab: FC = () => {
                   <FormSelect id="master-candidate" value={selected} onChange={(_e, v) => setSelected(v)}>
                     <FormSelectOption value="" label={candidates.length ? t('Select a cluster') : t('No eligible cluster')} />
                     {candidates.map((c) => (
-                      <FormSelectOption key={c.name} value={c.name} label={`${c.name} (OpenShift ${c.ocpVersion})`} />
+                      <FormSelectOption key={c.name} value={c.name} label={`${c.name} (${productName(c.distribution)} ${c.ocpVersion})`} />
                     ))}
                   </FormSelect>
                 </FormGroup>

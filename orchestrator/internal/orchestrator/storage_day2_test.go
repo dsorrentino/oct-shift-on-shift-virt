@@ -315,3 +315,16 @@ func TestSimultaneousRetryStartsStoppedVMsFirst(t *testing.T) {
 		t.Errorf("order: %v", g.calls)
 	}
 }
+
+func TestEnableStorageSummaryOKD(t *testing.T) {
+	nc := &crd.NestedCluster{}
+	nc.Spec.Distribution = "OKD"
+	nc.Spec.Virtualization.Enabled = true
+	nc.Status.Conditions = []metav1.Condition{
+		{Type: conditionStorageReady, Status: metav1.ConditionTrue},
+		{Type: conditionVirtualizationReady, Status: metav1.ConditionTrue},
+	}
+	if got := enableStorageSummary(nc); got != "Ready; nested storage ready; KubeVirt (community HyperConverged) ready" {
+		t.Fatalf("summary = %q", got)
+	}
+}

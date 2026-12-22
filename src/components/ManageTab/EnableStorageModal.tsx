@@ -40,6 +40,8 @@ interface Props {
   clusterName: string;
   /** Add OpenShift Virtualization (which includes nested storage) or nested storage only. */
   virtualization: boolean;
+  /** What virtualization installs: OpenShift Virtualization, or on OKD the community KubeVirt operator. */
+  virtName?: string;
   /** The cluster already has working nested storage (its settings are kept). */
   storageReady: boolean;
   /** Masters + workers + infra: 1 means the cluster is unavailable while its VM restarts. */
@@ -54,7 +56,8 @@ interface Props {
  * so the host CPU's hardware virtualization reaches the nodes: rolling by
  * default, or all at once if the user prefers speed over availability).
  */
-const EnableStorageModal: FC<Props> = ({ clusterName, virtualization, storageReady, nodeCount, onClose, onStarted }) => {
+const EnableStorageModal: FC<Props> = ({ clusterName, virtualization, virtName, storageReady, nodeCount, onClose, onStarted }) => {
+  const virtLabel = virtName || 'OpenShift Virtualization';
   const { t } = useTranslation(I18N);
   const [storageClasses, scLoaded] = useK8sWatchResource<StorageClassKind[]>({
     groupVersionKind: { group: 'storage.k8s.io', version: 'v1', kind: 'StorageClass' },
@@ -104,14 +107,14 @@ const EnableStorageModal: FC<Props> = ({ clusterName, virtualization, storageRea
 
   return (
     <Modal isOpen onClose={onClose} variant="medium">
-      <ModalHeader title={virtualization ? t('Add OpenShift Virtualization') : t('Add nested storage')} />
+      <ModalHeader title={virtualization ? t('Add {{virt}}', { virt: virtLabel }) : t('Add nested storage')} />
       <ModalBody>
         <Form>
           {virtualization && configureStorage && (
             <Alert variant="info" isInline title={t('This also adds nested storage')}>
               {t(
-                'OpenShift Virtualization keeps its virtual machine disks on nested storage, so nested storage is configured first (a StorageClass inside {{cluster}} backed by host storage).',
-                { cluster: clusterName },
+                '{{virt}} keeps its virtual machine disks on nested storage, so nested storage is configured first (a StorageClass inside {{cluster}} backed by host storage).',
+                { cluster: clusterName, virt: virtLabel },
               )}
             </Alert>
           )}
@@ -262,7 +265,7 @@ const EnableStorageModal: FC<Props> = ({ clusterName, virtualization, storageRea
       </ModalBody>
       <ModalFooter>
         <Button variant="primary" onClick={submit} isDisabled={!canSubmit} isLoading={submitting}>
-          {virtualization ? t('Add OpenShift Virtualization') : t('Add nested storage')}
+          {virtualization ? t('Add {{virt}}', { virt: virtLabel }) : t('Add nested storage')}
         </Button>
         <Button variant="link" onClick={onClose}>
           {t('Cancel')}

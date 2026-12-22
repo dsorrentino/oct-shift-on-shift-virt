@@ -19,14 +19,42 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// bastionBaseImage is the DataSource cloned for the helper VM. Cluster
-// templates in openshift-virtualization-os-images are always present with
-// OpenShift Virtualization and are referenceable from any namespace.
+// bastionBaseImage is the DataSource cloned for the helper VM. The golden
+// images in bastionImageNamespace are always present with the virtualization
+// operator and are referenceable from any namespace.
 func bastionBaseImage() string {
 	if v := os.Getenv("BASTION_BASE_IMAGE"); v != "" {
 		return v
 	}
 	return "centos-stream9"
+}
+
+// goldenImageNamespaces are where the virtualization operator keeps its
+// golden-image DataSources, in preference order: OpenShift Virtualization uses
+// openshift-virtualization-os-images, the community KubeVirt HyperConverged
+// operator (OKD) uses kubevirt-os-images. Both bind os-images.kubevirt.io:view
+// to every authenticated user, so any namespace may clone from them.
+var goldenImageNamespaces = []string{"openshift-virtualization-os-images", "kubevirt-os-images"}
+
+// bastionImageNamespace returns the namespace of the bastion's DataSource:
+// BASTION_BASE_IMAGE_NAMESPACE when set, else the first golden-image
+// namespace that exists on the host. Reading a namespace needs no permission
+// beyond what the orchestrator already has (it cannot read DataSources).
+func (s *StepExecutor) bastionImageNamespace(ctx context.Context) (string, error) {
+	if v := os.Getenv("BASTION_BASE_IMAGE_NAMESPACE"); v != "" {
+		return v, nil
+	}
+	for _, ns := range goldenImageNamespaces {
+		ok, err := s.client.NamespaceExists(ctx, ns)
+		if err != nil {
+			return "", err
+		}
+		if ok {
+			return ns, nil
+		}
+	}
+	return "", fmt.Errorf("no golden-image namespace on this cluster (looked for %s); install OpenShift Virtualization or KubeVirt HyperConverged, or set BASTION_BASE_IMAGE_NAMESPACE",
+		strings.Join(goldenImageNamespaces, ", "))
 }
 
 // deployBastionEarly creates the bastion VM in the MCSRelay phase, BEFORE
@@ -94,15 +122,19 @@ func (s *StepExecutor) deployBastionEarly(ctx context.Context, nc *crd.NestedClu
 		}
 		extra = append(extra, k8s.InfraNetwork{Name: bastionExternalIface, NetworkName: nadName, MACAddress: lb.MAC})
 	}
+	imageNs, err := s.bastionImageNamespace(ctx)
+	if err != nil {
+		return err
+	}
 	if err := s.client.CreateInfraVM(ctx, k8s.InfraVMParams{
 		Name:             name,
 		Namespace:        clusterNs,
 		ClusterName:      nc.Spec.ClusterName,
 		Cores:            cores,
 		MemoryGi:         memGi,
-		DiskGi:           32, // the centos-stream9 DataSource is 30Gi; a clone must be >= source
+		DiskGi:           32, // OpenShift's centos-stream9 DataSource is 30Gi; a clone must be >= source
 		StorageClassName: nc.Spec.StorageClassName,
-		DataSourceNS:     "openshift-virtualization-os-images",
+		DataSourceNS:     imageNs,
 		DataSourceName:   bastionBaseImage(),
 		Graphical:        nc.Spec.Bastion.Graphical,
 		ExtraNetworks:    extra,

@@ -116,6 +116,7 @@ func (s *Server) refreshMaster(w http.ResponseWriter, r *http.Request) {
 type masterItem struct {
 	Name           string         `json:"name"`
 	OCPVersion     string         `json:"ocpVersion"`
+	Distribution   string         `json:"distribution,omitempty"`
 	ReleaseVersion string         `json:"releaseVersion,omitempty"`
 	Masters        crd.NodeSizing `json:"masters"`
 	InternalDomain string         `json:"internalDomain"`
@@ -158,7 +159,7 @@ func (s *Server) masters(ctx context.Context) ([]masterItem, error) {
 			continue
 		}
 		items = append(items, masterItem{
-			Name: nc.Name, OCPVersion: nc.Spec.OCPVersion, ReleaseVersion: nc.Status.Master.ReleaseVersion,
+			Name: nc.Name, OCPVersion: nc.Spec.OCPVersion, Distribution: nc.Spec.Distribution, ReleaseVersion: nc.Status.Master.ReleaseVersion,
 			Masters: nc.Spec.Masters, InternalDomain: nc.FQDN(), CreatedAt: nc.Status.Master.CreatedAt, RefreshedAt: nc.Status.Master.RefreshedAt,
 			Refreshing: nc.Status.Phase == crd.PhaseRefreshMaster,
 			Clones:     clones[nc.Name],
@@ -192,5 +193,9 @@ func (s *Server) applyMasterToPlan(ctx context.Context, plan *quickPlan, master 
 	}
 	if err != nil {
 		plan.Problems = append(plan.Problems, err.Error())
+		return
 	}
+	// The clone runs the master's distribution: an OKD clone needs no pull
+	// secret, an OpenShift clone of lab defaults set to OKD does.
+	plan.Problems = crd.PullSecretProblems(plan.Problems, plan.Spec, plan.hasPullSecret)
 }

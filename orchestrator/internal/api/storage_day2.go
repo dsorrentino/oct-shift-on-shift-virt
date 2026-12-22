@@ -151,9 +151,9 @@ func enableStorageMessage(nc *crd.NestedCluster, req crd.EnableStorageRequest) s
 	case !req.Virtualization:
 		return "Adding nested storage"
 	case nc.ConditionTrue(crd.ConditionStorageReady):
-		return "Adding OpenShift Virtualization (nested storage is already in place)"
+		return "Adding " + nc.Spec.Dist().VirtProduct() + " (nested storage is already in place)"
 	default:
-		return "Adding nested storage and OpenShift Virtualization"
+		return "Adding nested storage and " + nc.Spec.Dist().VirtProduct()
 	}
 }
 

@@ -11,6 +11,7 @@ import {
   HelperTextItem,
   InputGroup,
   InputGroupItem,
+  Radio,
   Spinner,
   TextInput,
 } from '@patternfly/react-core';
@@ -23,6 +24,7 @@ import {
   validateNamespace,
 } from '../../utils/validation';
 import { fetchOCPVersions } from '../../utils/api';
+import { isOKD, productName } from '../../utils/distribution';
 
 const I18N = 'plugin__oct-shift-on-shift-virt';
 
@@ -63,16 +65,27 @@ const ClusterBasicsStep: FC<Props> = ({ config, onChange }) => {
     return names.filter((n) => n.includes(nsFilter.toLowerCase()));
   }, [allNamespaces, nsFilter]);
 
+  // The versions offered depend on the distribution (OKD releases come from
+  // quay.io/okd/scos-release); refetch when it changes.
   useEffect(() => {
-    fetchOCPVersions()
+    // A slower answer for the previous distribution must not overwrite this one.
+    let current = true;
+    setVersionsLoading(true);
+    setLatestReleases({});
+    fetchOCPVersions(config.distribution || undefined)
       .then((data: unknown) => {
+        if (!current) return;
         const resp = data as { items?: string[]; latest?: Record<string, string> };
-        if (resp.items?.length) setOcpVersions(resp.items);
+        setOcpVersions(resp.items?.length ? resp.items : FALLBACK_VERSIONS);
         if (resp.latest) setLatestReleases(resp.latest);
       })
-      .catch(() => {})
-      .finally(() => setVersionsLoading(false));
-  }, []);
+      .catch(() => current && setOcpVersions(FALLBACK_VERSIONS))
+      .finally(() => current && setVersionsLoading(false));
+    return () => {
+      current = false;
+    };
+  }, [config.distribution]);
+  const product = productName(config.distribution);
 
   const nameError = config.clusterName ? validateClusterName(config.clusterName) : undefined;
   const domainError = config.baseDomain ? validateDomain(config.baseDomain) : undefined;
@@ -193,22 +206,48 @@ const ClusterBasicsStep: FC<Props> = ({ config, onChange }) => {
         )}
       </FormGroup>
 
-      <FormGroup label={t('OCP Version')} isRequired fieldId="ocp-version">
+      <FormGroup label={t('Distribution')} isRequired fieldId="distribution" role="radiogroup" isInline>
+        <Radio
+          id="distribution-openshift"
+          name="distribution"
+          label={t('OpenShift')}
+          isChecked={!isOKD(config.distribution)}
+          onChange={() => onChange({ distribution: '', ocpVersion: '' })}
+        />
+        <Radio
+          id="distribution-okd"
+          name="distribution"
+          label={t('OKD (community distribution)')}
+          isChecked={isOKD(config.distribution)}
+          onChange={() => onChange({ distribution: 'OKD', ocpVersion: '' })}
+        />
+        <FormHelperText>
+          <HelperText>
+            <HelperTextItem>
+              {isOKD(config.distribution)
+                ? t('OKD is the community distribution of OpenShift. It needs no Red Hat pull secret; nested virtualization uses the community KubeVirt operator.')
+                : t('Red Hat OpenShift. Needs a Red Hat pull secret.')}
+            </HelperTextItem>
+          </HelperText>
+        </FormHelperText>
+      </FormGroup>
+
+      <FormGroup label={t('{{product}} Version', { product })} isRequired fieldId="ocp-version">
         {versionsLoading ? <Spinner size="md" /> : (
           <FormSelect
             id="ocp-version"
             value={config.ocpVersion}
             onChange={(_e, val) => onChange({ ocpVersion: val })}
           >
-            <FormSelectOption key="" value="" label={t('Select the OpenShift version to deploy')} isDisabled />
+            <FormSelectOption key="" value="" label={t('Select the {{product}} version to deploy', { product })} isDisabled />
             {ocpVersions.map((v) => (
               <FormSelectOption
                 key={v}
                 value={v}
                 label={
                   latestReleases[v]
-                    ? t('OpenShift {{version}} (currently {{release}})', { version: v, release: latestReleases[v] })
-                    : `OpenShift ${v}`
+                    ? t('{{product}} {{version}} (currently {{release}})', { product, version: v, release: latestReleases[v] })
+                    : `${product} ${v}`
                 }
               />
             ))}

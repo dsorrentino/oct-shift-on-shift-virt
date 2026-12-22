@@ -175,8 +175,10 @@ func (s *Server) listClusters(w http.ResponseWriter, r *http.Request) {
 		ConsoleURL  string `json:"consoleURL"`
 		APIEndpoint string `json:"apiEndpoint"`
 		OCPVersion  string `json:"ocpVersion"`
-		Topology    string `json:"topology"`
-		CreatedAt   string `json:"createdAt"`
+		// Distribution is "OKD" for OKD clusters (empty = OpenShift).
+		Distribution string `json:"distribution,omitempty"`
+		Topology     string `json:"topology"`
+		CreatedAt    string `json:"createdAt"`
 		// Express: the master a clone came from, and why a cluster cannot
 		// become a master ("" if it can).
 		CloneOf       string `json:"cloneOf,omitempty"`
@@ -200,6 +202,7 @@ func (s *Server) listClusters(w http.ResponseWriter, r *http.Request) {
 		consoleURL, _, _ := unstructured.NestedString(item.Object, "status", "consoleURL")
 		apiEndpoint, _, _ := unstructured.NestedString(item.Object, "status", "apiEndpoint")
 		ocpVersion, _, _ := unstructured.NestedString(item.Object, "spec", "ocpVersion")
+		distribution, _, _ := unstructured.NestedString(item.Object, "spec", "distribution")
 		topology, _, _ := unstructured.NestedString(item.Object, "spec", "topology")
 
 		items = append(items, clusterItem{
@@ -209,6 +212,7 @@ func (s *Server) listClusters(w http.ResponseWriter, r *http.Request) {
 			ConsoleURL:       consoleURL,
 			APIEndpoint:      apiEndpoint,
 			OCPVersion:       ocpVersion,
+			Distribution:     distribution,
 			Topology:         topology,
 			CreatedAt:        item.GetCreationTimestamp().Format("2006-01-02T15:04:05Z"),
 			ClusterNamespace: clusterSecretNamespace(&item),
@@ -288,8 +292,9 @@ func (s *Server) createNestedCluster(ctx context.Context, spec crd.NestedCluster
 			return nil, http.StatusBadRequest, err
 		}
 		if want.Network != spec.Network || want.Masters != spec.Masters || want.StorageClassName != spec.StorageClassName ||
-			*want.Source != *spec.Source || !spec.ExternalAccess.HostRoutes {
-			return nil, http.StatusBadRequest, fmt.Errorf("a clone must keep the master's network, sizing and storage class, and use host routes")
+			*want.Source != *spec.Source || !spec.ExternalAccess.HostRoutes ||
+			want.Dist() != spec.Dist() || want.OCPVersion != spec.OCPVersion {
+			return nil, http.StatusBadRequest, fmt.Errorf("a clone must keep the master's distribution, version, network, sizing and storage class, and use host routes")
 		}
 	}
 	// A second create of the same cluster: say so, before the namespace and
@@ -324,10 +329,14 @@ func (s *Server) createNestedCluster(ctx context.Context, spec crd.NestedCluster
 	// The version must be one the tool supports and must exist now
 	// (GenerateISO resolves it again and pins the result); otherwise it
 	// would only fail an hour into the install.
-	if err := release.Supported(spec.OCPVersion); err != nil {
+	dist, err := release.ParseDistribution(spec.Distribution)
+	if err != nil {
 		return nil, http.StatusBadRequest, err
 	}
-	if _, err := release.Default.Resolve(ctx, spec.OCPVersion); err != nil {
+	if err := release.SupportedFor(dist, spec.OCPVersion); err != nil {
+		return nil, http.StatusBadRequest, err
+	}
+	if _, err := release.Default.ResolveFor(ctx, dist, spec.OCPVersion); err != nil {
 		return nil, http.StatusBadRequest, err
 	}
 	if code, err := s.checkAddressAvailability(ctx, &spec); err != nil {
@@ -686,17 +695,24 @@ func (s *Server) listNADs(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{"items": items})
 }
 
-// listOCPVersions returns the supported minors (release.SupportedMinors,
-// newest first) and, best effort, the release each one installs today:
+// listOCPVersions returns the supported minors of a distribution
+// (?distribution=OKD; OpenShift by default), newest first, and, best effort,
+// the release each one installs today:
 // {"items":["5.0","4.22"],"latest":{"5.0":"5.0.1","4.22":"4.22.22"}}.
 func (s *Server) listOCPVersions(w http.ResponseWriter, r *http.Request) {
-	versions := release.SupportedMinors
+	dist, err := release.ParseDistribution(r.URL.Query().Get("distribution"))
+	if err != nil {
+		s.writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	versions := release.SupportedMinorsFor(dist)
 
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	s.writeJSON(w, http.StatusOK, map[string]interface{}{
-		"items":  versions,
-		"latest": release.Default.Latest(ctx, versions),
+		"distribution": dist,
+		"items":        versions,
+		"latest":       release.Default.LatestFor(ctx, dist, versions),
 	})
 }
 

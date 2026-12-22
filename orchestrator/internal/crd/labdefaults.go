@@ -23,8 +23,10 @@ const (
 
 // LabSettings are the non-secret lab defaults.
 type LabSettings struct {
-	BaseDomain       string `json:"baseDomain,omitempty"`
-	OCPVersion       string `json:"ocpVersion,omitempty"`
+	BaseDomain string `json:"baseDomain,omitempty"`
+	OCPVersion string `json:"ocpVersion,omitempty"`
+	// Distribution of quick clusters: OpenShift (empty) or OKD.
+	Distribution     string `json:"distribution,omitempty"`
 	StorageClassName string `json:"storageClassName,omitempty"`
 	// IPPool supplies the network and external addresses of quick clusters.
 	IPPool         string `json:"ipPool,omitempty"`
@@ -74,6 +76,11 @@ func ParseLabSettings(raw []byte) (LabSettings, error) {
 	}
 	return s, nil
 }
+
+// OKDPlaceholderPullSecret is the pull secret OKD's documentation tells users
+// to give the installer when they have none: OKD's release images are public,
+// and "fake" is not a registry anything pulls from.
+const OKDPlaceholderPullSecret = `{"auths":{"fake":{"auth":"aWQ6cGFzcwo="}}}`
 
 // ValidatePullSecret checks the shape of a pull secret without logging it.
 func ValidatePullSecret(raw string) error {

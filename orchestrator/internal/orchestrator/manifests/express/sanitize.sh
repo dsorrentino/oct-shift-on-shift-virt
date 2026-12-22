@@ -8,6 +8,12 @@ set -uo pipefail
 export HOME=/tmp
 fatal() { echo "FATAL: $*"; exit 1; }
 poll() { local secs=$1; shift; local end=$((SECONDS + secs)); until "$@" >/dev/null 2>&1; do [ $SECONDS -ge $end ] && return 1; sleep 10; done; }
+# everywhere CMD...: CMD succeeds on 6 requests in a row. The clone's API is
+# three kube-apiservers behind the bastion's round-robin balancer, and each
+# picks up a new client CA (or serving certificate) on its own: one success
+# only proves one of them, and the next request may reach another that still
+# answers Unauthorized (seen on an OKD clone: "could not set a new cluster ID").
+everywhere() { local i; for i in 1 2 3 4 5 6; do "$@" >/dev/null 2>&1 || return 1; sleep 1; done; }
 
 # Two kubeconfigs on the bastion's cUDN address, TLS verified as api.<domain>:
 # OLD = the master's admin cert, NEW = the clone's.
@@ -47,7 +53,7 @@ if oc --kubeconfig "$OLD" whoami >/dev/null 2>&1; then
   $N -n openshift-config create configmap admin-kubeconfig-client-ca --from-file=ca-bundle.crt=/creds/admin-ca.crt \
     --dry-run=client -o yaml | $N replace -f - >/dev/null || fatal "could not replace admin-kubeconfig-client-ca"
 fi
-poll 300 oc --kubeconfig "$NEW" whoami || fatal "the new admin certificate was not accepted"
+poll 300 everywhere oc --kubeconfig "$NEW" whoami || fatal "the new admin certificate was not accepted by every API server"
 N="oc --kubeconfig $NEW"
 # Keep approving the clone nodes' certificate requests while the cluster changes.
 source /m/csr.sh
@@ -95,7 +101,7 @@ poll 600 new_signer || fatal "the client signers were not regenerated"
 sleep 60
 $N adm ocp-certificates regenerate-leaf -A --all secrets >/dev/null || fatal "regenerate-leaf failed"
 echo "OK client signers regenerated, leaf certificates re-issued"
-poll 600 $N whoami || fatal "the API is not reachable after re-issuing"
+poll 600 everywhere $N whoami || fatal "the API is not reachable on every API server after re-issuing"
 
 # The API CA bundle for the clone's kubeconfig (public certificates only).
 $N -n openshift-config-managed get configmap kube-apiserver-server-ca -o jsonpath='{.data.ca-bundle\.crt}' > /tmp/bundle.pem

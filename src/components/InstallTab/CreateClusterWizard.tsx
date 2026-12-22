@@ -1,6 +1,8 @@
-import React, { FC, useEffect, useState } from 'react';
+import React, { FC, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom-v5-compat';
 import { useTranslation } from 'react-i18next';
+import { K8sResourceCommon, useK8sWatchResource } from '@openshift-console/dynamic-plugin-sdk';
+import { hostDistribution, isOKD } from '../../utils/distribution';
 import {
   Alert,
   Wizard,
@@ -21,6 +23,8 @@ import { externalAccessProblems, internalVIPs, networkPluginProblems, networkPro
 import { fetchLabDefaults, LabDefaults } from '../../utils/labdefaults';
 
 const I18N = 'plugin__oct-shift-on-shift-virt';
+
+type ClusterVersionKind = K8sResourceCommon & { status?: { desired?: { version?: string } } };
 
 /**
  * Moves an untouched default internal network off the host's node network
@@ -47,9 +51,26 @@ const CreateClusterWizard: FC<Props> = ({ refreshKey = 0 }) => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string>();
 
+  // Once the user picks a distribution, the host's no longer overrides it.
+  const distributionPicked = useRef(false);
   const onChange = (patch: Partial<ClusterConfig>) => {
+    if ('distribution' in patch) distributionPicked.current = true;
     setConfig((prev) => ({ ...prev, ...patch }));
   };
+
+  // On an OKD host, new clusters start as OKD (no Red Hat pull secret needed).
+  const [clusterVersion] = useK8sWatchResource<ClusterVersionKind>({
+    groupVersionKind: { group: 'config.openshift.io', version: 'v1', kind: 'ClusterVersion' },
+    name: 'version',
+    isList: false,
+  });
+  const hostDist = hostDistribution(clusterVersion?.status?.desired?.version);
+  useEffect(() => {
+    if (hostDist && !distributionPicked.current) {
+      // Only before a version is chosen: versions differ per distribution.
+      setConfig((prev) => (prev.distribution || prev.ocpVersion ? prev : { ...prev, distribution: hostDist }));
+    }
+  }, [hostDist]);
 
   const onNetworkChange = (patch: Partial<ClusterConfig['network']>) => {
     setConfig((prev) => ({ ...prev, network: { ...prev.network, ...patch } }));
@@ -81,10 +102,11 @@ const CreateClusterWizard: FC<Props> = ({ refreshKey = 0 }) => {
 
   const netProblems = [...networkProblems(config.network, hostNetwork), ...networkPluginProblems(config)];
   const eaProblems = externalAccessProblems(config);
-  // Without a pull secret here or in the lab defaults the install would only
-  // fail later, at CreateSecrets.
+  // Without a pull secret here or in the lab defaults an OpenShift install
+  // would only fail later, at CreateSecrets. OKD needs none (the orchestrator
+  // gives it OKD's placeholder).
   const credentialProblems: { field: string; key: string; values?: Record<string, string> }[] =
-    !config.pullSecret.trim() && !labDefaults?.pullSecretSet
+    !isOKD(config.distribution) && !config.pullSecret.trim() && !labDefaults?.pullSecretSet
       ? [{ field: 'pullSecret', key: 'Paste a pull secret on the Credentials step, or store one in the Lab Defaults tab.' }]
       : [];
   const blocking = [...netProblems, ...eaProblems, ...credentialProblems];

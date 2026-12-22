@@ -380,7 +380,7 @@ func (e *Engine) reconcile(ctx context.Context, nc *crd.NestedCluster) {
 			log.Error("enable storage failed", "error", err.Error())
 			what := "nested storage"
 			if currentPhase == crd.PhaseEnableVirtualization {
-				what = "OpenShift Virtualization"
+				what = virtProduct(nc)
 			}
 			e.updateStatus(ctx, nc, crd.PhaseReady, "Ready; adding "+what+" failed: "+err.Error())
 			return
@@ -398,7 +398,7 @@ func (e *Engine) reconcile(ctx context.Context, nc *crd.NestedCluster) {
 			e.updateStatus(ctx, nc, crd.PhaseFailed, err.Error())
 			return
 		}
-		if err := release.Supported(nc.Spec.OCPVersion); err != nil {
+		if err := release.SupportedFor(nc.Spec.Dist(), nc.Spec.OCPVersion); err != nil {
 			log.Error("refusing to install", "error", err.Error())
 			e.updateStatus(ctx, nc, crd.PhaseFailed, err.Error())
 			return

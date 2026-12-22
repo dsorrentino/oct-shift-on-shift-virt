@@ -2,6 +2,7 @@ package crd
 
 import (
 	"fmt"
+	"github.com/OOsemka/oct-shift-on-shift-virt/orchestrator/internal/release"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -143,10 +144,13 @@ type NestedClusterList struct {
 }
 
 type NestedClusterSpec struct {
-	ClusterName      string               `json:"clusterName"`
-	BaseDomain       string               `json:"baseDomain"`
-	Namespace        string               `json:"namespace"`
-	OCPVersion       string               `json:"ocpVersion"`
+	ClusterName string `json:"clusterName"`
+	BaseDomain  string `json:"baseDomain"`
+	Namespace   string `json:"namespace"`
+	OCPVersion  string `json:"ocpVersion"`
+	// Distribution is OpenShift (empty) or OKD; it cannot change once set
+	// (CEL rule in the CRD).
+	Distribution     string               `json:"distribution,omitempty"`
 	Topology         string               `json:"topology"`
 	Masters          NodeSizing           `json:"masters"`
 	Workers          NodeSizing           `json:"workers,omitempty"`
@@ -502,7 +506,7 @@ func (nc *NestedCluster) EnableStorageRefusal(req EnableStorageRequest) string {
 	case req.RestartMode != "" && req.RestartMode != RestartRolling && req.RestartMode != RestartSimultaneous:
 		return fmt.Sprintf("restartMode must be %q or %q", RestartRolling, RestartSimultaneous)
 	case req.Virtualization && nc.Spec.Virtualization.Enabled && nc.ConditionTrue(ConditionVirtualizationReady):
-		return "OpenShift Virtualization is already enabled on this cluster"
+		return nc.Spec.Dist().VirtProduct() + " is already enabled on this cluster"
 	case !req.Virtualization && nc.Spec.StorageWanted() && nc.ConditionTrue(ConditionStorageReady):
 		return "nested storage is already enabled on this cluster"
 	}
@@ -575,4 +579,14 @@ func EnableStoragePhase(req EnableStorageRequest) ClusterPhase {
 // IsEnableStoragePhase reports a day-2 storage/virtualization phase.
 func IsEnableStoragePhase(p ClusterPhase) bool {
 	return p == PhaseEnableStorage || p == PhaseEnableVirtualization
+}
+
+// Dist is the cluster's distribution (OpenShift when unset or unknown: the
+// CRD enum and the create API refuse unknown values).
+func (s NestedClusterSpec) Dist() release.Distribution {
+	d, err := release.ParseDistribution(s.Distribution)
+	if err != nil {
+		return release.OpenShift
+	}
+	return d
 }

@@ -1,5 +1,6 @@
 import React, { FC } from 'react';
 import { useTranslation } from 'react-i18next';
+import { virtProductName } from '../../utils/distribution';
 import {
   Alert,
   Checkbox,
@@ -158,9 +159,10 @@ const StorageStep: FC<Props> = ({ config, onChange }) => {
         />
         <Checkbox
           id="nested-virtualization"
-          label={t('OpenShift Virtualization in the nested cluster')}
+          label={t('{{virt}} in the nested cluster', { virt: virtProductName(config.distribution) })}
           description={t(
-            'Also installs OpenShift Virtualization and configures it to use nested storage, so the nested cluster can run virtual machines. Includes nested storage.',
+            'Also installs {{virt}} and configures it to use nested storage, so the nested cluster can run virtual machines. Includes nested storage.',
+            { virt: virtProductName(config.distribution) },
           )}
           isChecked={config.virtualization.enabled}
           onChange={(_e, checked) =>
@@ -230,7 +232,7 @@ const StorageStep: FC<Props> = ({ config, onChange }) => {
         )}
 
         {config.virtualization.enabled && (
-          <Alert variant="warning" isInline title={t('OpenShift Virtualization needs a lot of storage')}>
+          <Alert variant="warning" isInline title={t('{{virt}} needs a lot of storage', { virt: virtProductName(config.distribution) })}>
             {t(
               'It downloads about {{gi}} GiB of operating system boot images into the nested cluster as soon as it is installed, on top of the allowance above. Size the nested nodes for the virtual machines you plan to run as well.',
               { gi: VIRT_BOOT_SOURCES_GI },

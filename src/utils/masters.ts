@@ -3,12 +3,14 @@
  * disks snapshotted); clones are created from them in minutes.
  */
 import { consoleFetchJSON } from '@openshift-console/dynamic-plugin-sdk';
+import { productName } from './distribution';
 
 const PROXY_BASE = '/api/proxy/plugin/oct-shift-on-shift-virt/orchestrator';
 
 export type MasterItem = {
   name: string;
   ocpVersion: string;
+  distribution?: string;
   releaseVersion?: string;
   masters: { count: number; cpuCores: number; memoryGi: number; diskGi: number };
   internalDomain: string;
@@ -22,6 +24,7 @@ export type ClusterListItem = {
   name: string;
   phase: string;
   ocpVersion: string;
+  distribution?: string;
   cloneOf?: string;
   masterRefusal?: string;
 };
@@ -47,4 +50,4 @@ export const masterCandidates = (clusters: ClusterListItem[]): ClusterListItem[]
   clusters.filter((c) => c.phase === 'Ready' && !c.cloneOf && !c.masterRefusal);
 
 export const masterLabel = (m: MasterItem): string =>
-  `${m.name} · OpenShift ${m.releaseVersion || m.ocpVersion} · ${m.masters.count} × ${m.masters.cpuCores} vCPU / ${m.masters.memoryGi} GiB`;
+  `${m.name} · ${productName(m.distribution)} ${m.releaseVersion || m.ocpVersion} · ${m.masters.count} × ${m.masters.cpuCores} vCPU / ${m.masters.memoryGi} GiB`;
