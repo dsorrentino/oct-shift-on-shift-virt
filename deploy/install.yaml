@@ -47,6 +47,18 @@ rules:
   - tokenreviews
   verbs:
   - create
+# Install PodDisruptionBudget <cluster>-install-no-evict in the cluster
+# namespace: keeps evictions away from node VMs that still run from the
+# agent ISO (not live-migratable); deleted once the ISO is ejected.
+- apiGroups:
+  - policy
+  resources:
+  - poddisruptionbudgets
+  verbs:
+  - get
+  - create
+  - update
+  - delete
 - apiGroups:
   - kubevirt.io
   resources:

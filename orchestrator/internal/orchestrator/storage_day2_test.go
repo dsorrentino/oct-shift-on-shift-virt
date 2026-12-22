@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/OOsemka/oct-shift-on-shift-virt/orchestrator/internal/crd"
-	"github.com/OOsemka/oct-shift-on-shift-virt/orchestrator/internal/k8s"
 
 	corev1 "k8s.io/api/core/v1"
 
@@ -94,10 +93,10 @@ func (f *fakeCluster) fail(op, node string) error {
 	return nil
 }
 
-func (f *fakeCluster) State(n string) (k8s.VMIRunsNestedVirt, error) {
-	return k8s.VMIRunsNestedVirt{Running: f.running[n], HasFlag: f.running[n] && f.vmiFlag[n]}, nil
+func (f *fakeCluster) State(n string) (nodeState, error) {
+	return nodeState{Running: f.running[n], Done: f.running[n] && f.vmiFlag[n]}, nil
 }
-func (f *fakeCluster) SetFlag(n string) error { f.template[n] = true; return nil }
+func (f *fakeCluster) Prepare(n string) error { f.template[n] = true; return nil }
 func (f *fakeCluster) Power(n string, on bool) error {
 	op := map[bool]string{true: "start", false: "stop"}[on]
 	f.calls = append(f.calls, op+":"+n)
@@ -146,7 +145,7 @@ type nopLog struct{}
 func (nopLog) Info(string, ...interface{}) {}
 
 func runRestart(f *fakeCluster, simultaneous bool, nodes ...string) error {
-	return restartForNestedVirt(nodes, simultaneous, f, func(string) {}, nopLog{})
+	return restartNodes(nodes, simultaneous, f, goalNestedVirt, func(string) {}, nopLog{})
 }
 
 // Review: a failure after the flag is written must not make a retry
@@ -239,7 +238,7 @@ func TestRestartStartsStoppedVMWithoutDrain(t *testing.T) {
 func TestRestartReportsStillCordoned(t *testing.T) {
 	f := &failingUncordon{fakeCluster: newFakeCluster("m0")}
 	f.failOn = "ready:m0"
-	err := restartForNestedVirt([]string{"m0"}, false, f, func(string) {}, nopLog{})
+	err := restartNodes([]string{"m0"}, false, f, goalNestedVirt, func(string) {}, nopLog{})
 	if err == nil || !strings.Contains(err.Error(), "still cordoned") {
 		t.Fatalf("error %v does not say the node is still cordoned", err)
 	}
@@ -262,7 +261,7 @@ func TestResumeUncordonsNodeLeftCordoned(t *testing.T) {
 	// Simulate the kill: m0's ready step "fails" and its uncordon never runs.
 	killed := &failingUncordon{fakeCluster: f}
 	f.failOn = "ready:m0"
-	_ = restartForNestedVirt([]string{"m0", "m1"}, false, killed, func(string) {}, nopLog{})
+	_ = restartNodes([]string{"m0", "m1"}, false, killed, goalNestedVirt, func(string) {}, nopLog{})
 	if !f.cordoned["m0"] || !f.vmiFlag["m0"] {
 		t.Fatalf("test premise: m0 restarted with the flag and still cordoned (cordoned=%v flag=%v)", f.cordoned["m0"], f.vmiFlag["m0"])
 	}

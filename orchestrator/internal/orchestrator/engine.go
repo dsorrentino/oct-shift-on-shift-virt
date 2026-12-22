@@ -457,12 +457,26 @@ func (e *Engine) reconcile(ctx context.Context, nc *crd.NestedCluster) {
 					return
 				}
 				phaseLog.Error("phase failed", "error", err.Error())
-				e.updateStatus(ctx, nc, crd.PhaseFailed, fmt.Sprintf("Phase %s failed: %s", phase, err.Error()))
+				e.failInstall(ctx, nc, fmt.Sprintf("Phase %s failed: %s", phase, err.Error()))
 				return
 			}
 			if installed {
 				phaseLog.Info("cluster is already installed (kubeconfig secret present); install phase skipped")
 				continue
+			}
+		}
+
+		// Evictions restart node VMs that still run from the agent ISO
+		// (installpdb.go): keep them away for the whole install.
+		if installPDBPhase(nc, phase) {
+			if err := e.steps.ensureInstallPDB(ctx, nc); err != nil {
+				if ctx.Err() != nil {
+					phaseLog.Info("reconciliation cancelled during phase", "reason", ctx.Err().Error())
+					return
+				}
+				phaseLog.Error("phase failed", "error", err.Error())
+				e.failInstall(ctx, nc, fmt.Sprintf("Phase %s failed: %s", phase, err.Error()))
+				return
 			}
 		}
 
@@ -480,7 +494,7 @@ func (e *Engine) reconcile(ctx context.Context, nc *crd.NestedCluster) {
 		op.Done(err)
 		if err != nil {
 			phaseLog.Error("phase failed", "error", err.Error())
-			e.updateStatus(ctx, nc, crd.PhaseFailed, fmt.Sprintf("Phase %s failed: %s", phase, err.Error()))
+			e.failInstall(ctx, nc, fmt.Sprintf("Phase %s failed: %s", phase, err.Error()))
 			return
 		}
 
@@ -489,11 +503,29 @@ func (e *Engine) reconcile(ctx context.Context, nc *crd.NestedCluster) {
 	}
 
 	log.Info("cluster installation complete")
-	e.updateStatus(ctx, nc, crd.PhaseReady, "Cluster is ready")
+	// The install PDB goes only once the ISO is verified gone from every
+	// node VM, and before Ready: a crash in between resumes the last phase,
+	// which ensures the PDB again and ends here again.
+	msg := "Cluster is ready"
+	if !nc.IsClone() {
+		if kept := e.steps.releaseInstallPDB(ctx, nc); kept != "" {
+			msg += "; " + kept
+		}
+	}
+	e.updateStatus(ctx, nc, crd.PhaseReady, msg)
 	nc.Status.APIEndpoint = nc.APIEndpoint()
 	nc.Status.ConsoleURL = nc.ConsoleEndpoint()
 	nc.Status.IngressDomain = nc.IngressWildcard()
 	e.updateCRStatus(ctx, nc)
+}
+
+// failInstall marks an install Failed, deleting the install PDB first: a
+// failed cluster can sit for days and must not block host drains. Deleted
+// before the status write, so a crash in between leaves the PDB only on a
+// cluster that resumes (and ensures it again) or is retried.
+func (e *Engine) failInstall(ctx context.Context, nc *crd.NestedCluster, message string) {
+	e.steps.deleteInstallPDB(ctx, nc)
+	e.updateStatus(ctx, nc, crd.PhaseFailed, message)
 }
 
 func (e *Engine) updateStatus(ctx context.Context, nc *crd.NestedCluster, phase crd.ClusterPhase, message string) {

@@ -2750,6 +2750,12 @@ func (s *StepExecutor) postInstall(ctx context.Context, nc *crd.NestedCluster) e
 			log.Info("agent ISO ejected from VM template", "vm", n.Name)
 		}
 	}
+	// The running instances keep the ISO until the VM restarts: restart the
+	// nodes so they drop it and become live-migratable. Only then may the
+	// install PodDisruptionBudget go (engine, releaseInstallPDB).
+	if err := s.ejectISOFromRunningVMs(ctx, nc); err != nil {
+		return fmt.Errorf("restarting the node VMs to eject the agent ISO: %w", err)
+	}
 
 	// Host-cluster exposure (Services/Endpoints/passthrough Routes).
 	// Non-fatal: the nested cluster is healthy regardless; exposure can be
@@ -2863,6 +2869,10 @@ func (s *StepExecutor) DeleteCluster(ctx context.Context, nc *crd.NestedCluster)
 	crNs := nc.Namespace
 	clusterNs := nc.Spec.Namespace
 	deployGVR := schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}
+
+	// Nothing to protect any more, and in a namespace the cluster did not
+	// create the PDB would outlive it.
+	s.deleteInstallPDB(ctx, nc)
 
 	for _, node := range nc.Status.Nodes {
 		if err := s.client.DeleteVM(ctx, clusterNs, node.Name); err != nil {

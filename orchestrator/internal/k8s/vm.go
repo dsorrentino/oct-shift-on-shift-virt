@@ -184,9 +184,11 @@ func (c *Client) CreateVM(ctx context.Context, params VMCreateParams) (string, e
 							},
 						},
 						// Migrate on host drains once the VM is migratable
-						// (after the post-install restart ejects the ISO);
-						// before that, behave as None instead of blocking the
-						// drain, which a cluster-wide LiveMigrate default does.
+						// (after PostInstall's restart ejects the ISO); before
+						// that, behave as None instead of blocking the drain,
+						// which a cluster-wide LiveMigrate default does. The
+						// install PodDisruptionBudget keeps evictions away
+						// until then (InstallPDB).
 						"evictionStrategy": "LiveMigrateIfPossible",
 						"affinity":         spreadAffinity(params.ClusterName, params.Role),
 						"volumes": []interface{}{
@@ -569,6 +571,61 @@ func hasNestedVirtFeature(obj map[string]interface{}, path ...string) bool {
 	for _, f := range feats {
 		if m, ok := f.(map[string]interface{}); ok {
 			if n, _ := m["name"].(string); n == "svm" || n == "vmx" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ISOAttachment is where a node VM still has the agent ISO. RemoveISOFromVM
+// only edits the VM template: the running instance keeps the cdrom (and its
+// ReadWriteOnce volume, which makes it not live-migratable) until the VM is
+// restarted. Running means a VMI exists.
+type ISOAttachment struct {
+	TemplateHasISO bool
+	Running        bool
+	VMIHasISO      bool
+}
+
+// Ejected reports that the ISO is gone from the template and from the
+// running instance (a stopped VM starts from the template).
+func (a ISOAttachment) Ejected() bool { return !a.TemplateHasISO && !a.VMIHasISO }
+
+// ISOState reads where a node VM still has the agent ISO.
+func (c *Client) ISOState(ctx context.Context, namespace, name string) (ISOAttachment, error) {
+	var st ISOAttachment
+	vm, err := c.DynamicClient.Resource(vmGVR).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return st, fmt.Errorf("getting VM %s: %w", name, err)
+	}
+	st.TemplateHasISO = hasNamedEntry(vm.Object, "iso", "spec", "template", "spec", "volumes") ||
+		hasNamedEntry(vm.Object, "iso", "spec", "template", "spec", "domain", "devices", "disks")
+	vmi, err := c.DynamicClient.Resource(vmiGVR).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
+	if errors.IsNotFound(err) {
+		return st, nil
+	}
+	if err != nil {
+		return st, fmt.Errorf("getting VMI %s: %w", name, err)
+	}
+	st.Running = true
+	st.VMIHasISO = vmiHasISO(vmi.Object)
+	return st, nil
+}
+
+// vmiHasISO: the instance's spec still lists the ISO volume or cdrom, or its
+// status still reports the volume.
+func vmiHasISO(vmi map[string]interface{}) bool {
+	return hasNamedEntry(vmi, "iso", "spec", "volumes") ||
+		hasNamedEntry(vmi, "iso", "spec", "domain", "devices", "disks") ||
+		hasNamedEntry(vmi, "iso", "status", "volumeStatus")
+}
+
+func hasNamedEntry(obj map[string]interface{}, name string, path ...string) bool {
+	items, _, _ := unstructured.NestedSlice(obj, path...)
+	for _, it := range items {
+		if m, ok := it.(map[string]interface{}); ok {
+			if n, _ := m["name"].(string); n == name {
 				return true
 			}
 		}

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/OOsemka/oct-shift-on-shift-virt/orchestrator/internal/crd"
-	"github.com/OOsemka/oct-shift-on-shift-virt/orchestrator/internal/k8s"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -102,20 +101,50 @@ func (s *StepExecutor) enableNestedVirtCPU(ctx context.Context, nc *crd.NestedCl
 	if err := s.ensureStorageScripts(ctx, nc); err != nil {
 		return err
 	}
-	r := &clusterRestarter{s: s, ctx: ctx, nc: nc}
+	r := &clusterRestarter{s: s, ctx: ctx, nc: nc, goal: goalNestedVirt}
 	simultaneous := nc.Spec.NodeCount() == 1 || nc.RestartModeOf() == crd.RestartSimultaneous
-	return restartForNestedVirt(nodes, simultaneous, r,
+	return restartNodes(nodes, simultaneous, r, goalNestedVirt,
 		func(msg string) { s.setProgress(ctx, nc, msg) },
 		s.logger.WithCluster(cluster).WithComponent("virtualization"))
+}
+
+// restartGoal is why the node VMs are restarted: a change to the VM template
+// that only takes effect when the VM starts again. The texts go into progress
+// messages, logs and errors.
+type restartGoal struct {
+	purpose string // "enable hardware virtualization": "Restarting node 1 of 3 (m0) to <purpose>"
+	prepare string // what Prepare does: "<prepare> VM m0: <error>"
+	done    string // a node that is done runs "<done>"
+}
+
+var (
+	goalNestedVirt = restartGoal{
+		purpose: "enable hardware virtualization",
+		prepare: "adding the svm/vmx CPU flag to",
+		done:    "with hardware virtualization",
+	}
+	goalEjectISO = restartGoal{
+		purpose: "eject the agent ISO",
+		prepare: "removing the agent ISO from",
+		done:    "without the agent ISO",
+	}
+)
+
+// nodeState is a node VM's running instance as the restart sees it. Running
+// means a VMI exists (false when the VM is stopped); Done means that instance
+// already has what the restart is for, which only changes at a VM start.
+type nodeState struct {
+	Running bool
+	Done    bool
 }
 
 // nodeRestarter is what the restart needs from the host cluster (an interface
 // so the retry behaviour can be tested without KubeVirt).
 type nodeRestarter interface {
 	// State reports the node VM's running instance.
-	State(node string) (k8s.VMIRunsNestedVirt, error)
-	// SetFlag adds svm/vmx to the VM template (idempotent).
-	SetFlag(node string) error
+	State(node string) (nodeState, error)
+	// Prepare makes the template change the restart is for (idempotent).
+	Prepare(node string) error
 	// Power stops or starts the VM and waits for it.
 	Power(node string, on bool) error
 	// Job runs roll-node.sh in the given mode and returns its output.
@@ -130,7 +159,13 @@ type infoLogger interface {
 // is down, so whatever boots next is new).
 const noBootID = "none"
 
-func restartForNestedVirt(nodes []string, simultaneous bool, r nodeRestarter, progress func(string), log infoLogger) error {
+// restartNodes restarts every node VM whose running instance is not done yet
+// (see nodeState), after Prepare wrote the template change: one at a time
+// (drain in the nested cluster, stop, start, wait for a new boot ID and
+// Ready, uncordon, let etcd and kube-apiserver settle) or all together.
+// Decided from the running instances, so a retry after any failure restarts
+// exactly the nodes still not done, and never a node twice.
+func restartNodes(nodes []string, simultaneous bool, r nodeRestarter, goal restartGoal, progress func(string), log infoLogger) error {
 	type pending struct {
 		name    string
 		running bool // false: VM stopped (a failed earlier stop/start)
@@ -141,7 +176,7 @@ func restartForNestedVirt(nodes []string, simultaneous bool, r nodeRestarter, pr
 		if err != nil {
 			return err
 		}
-		if st.Running && st.HasFlag {
+		if st.Running && st.Done {
 			continue
 		}
 		todo = append(todo, pending{name: n, running: st.Running})
@@ -158,15 +193,15 @@ func restartForNestedVirt(nodes []string, simultaneous bool, r nodeRestarter, pr
 		return nil
 	}
 	if len(todo) == 0 {
-		log.Info("every node VM already runs with hardware virtualization; no restart needed")
+		log.Info("every node VM already runs " + goal.done + "; no restart needed")
 		return finish()
 	}
 
 	if simultaneous {
-		progress(fmt.Sprintf("Restarting all %d node(s) at once to enable hardware virtualization", len(todo)))
+		progress(fmt.Sprintf("Restarting all %d node(s) at once to %s", len(todo), goal.purpose))
 		for _, p := range todo {
-			if err := r.SetFlag(p.name); err != nil {
-				return fmt.Errorf("adding the svm/vmx CPU flag to VM %s: %w", p.name, err)
+			if err := r.Prepare(p.name); err != nil {
+				return fmt.Errorf("%s VM %s: %w", goal.prepare, p.name, err)
 			}
 		}
 		// Start VMs left stopped by an earlier failure first: with them down
@@ -197,7 +232,7 @@ func restartForNestedVirt(nodes []string, simultaneous bool, r nodeRestarter, pr
 			}
 			for _, p := range running {
 				if err := r.Power(p.name, false); err != nil {
-					return fmt.Errorf("stopping VM %s: %w (a retry restarts the nodes still without hardware virtualization)", p.name, err)
+					return fmt.Errorf("stopping VM %s: %w (a retry restarts the nodes not yet running %s)", p.name, err, goal.done)
 				}
 			}
 			for _, p := range running {
@@ -214,13 +249,13 @@ func restartForNestedVirt(nodes []string, simultaneous bool, r nodeRestarter, pr
 			corev1.EnvVar{Name: "API_WAIT", Value: "2400"}); err != nil {
 			return fmt.Errorf("after restarting all nodes: %w", err)
 		}
-		log.Info("all nodes restarted with hardware virtualization", "nodes", len(todo))
+		log.Info("all nodes restarted "+goal.done, "nodes", len(todo))
 		return finish()
 	}
 
 	for i, p := range todo {
 		node := p.name
-		progress(fmt.Sprintf("Restarting node %d of %d (%s) to enable hardware virtualization", i+1, len(todo), node))
+		progress(fmt.Sprintf("Restarting node %d of %d (%s) to %s", i+1, len(todo), node, goal.purpose))
 		left := len(todo) - i
 		// After the drain the node is cordoned: every failure from there on
 		// uncordons it, and says so if that fails too.
@@ -230,8 +265,8 @@ func restartForNestedVirt(nodes []string, simultaneous bool, r nodeRestarter, pr
 			}
 			return fmt.Errorf("node %s: %w (node uncordoned; %d node(s) not restarted)", node, err, left)
 		}
-		if err := r.SetFlag(node); err != nil {
-			return fmt.Errorf("adding the svm/vmx CPU flag to VM %s: %w", node, err)
+		if err := r.Prepare(node); err != nil {
+			return fmt.Errorf("%s VM %s: %w", goal.prepare, node, err)
 		}
 		boot := noBootID
 		if p.running {
@@ -252,22 +287,31 @@ func restartForNestedVirt(nodes []string, simultaneous bool, r nodeRestarter, pr
 		if _, err := r.Job(node, "ready", corev1.EnvVar{Name: "BOOT_ID", Value: boot}, corev1.EnvVar{Name: "API_WAIT", Value: "2400"}); err != nil {
 			return failCordoned(fmt.Errorf("after its restart: %w", err))
 		}
-		log.Info("node restarted with hardware virtualization", "node", node, "done", i+1, "of", len(todo))
+		log.Info("node restarted "+goal.done, "node", node, "done", i+1, "of", len(todo))
 	}
 	return finish()
 }
 
 // clusterRestarter implements nodeRestarter against the host cluster.
 type clusterRestarter struct {
-	s   *StepExecutor
-	ctx context.Context
-	nc  *crd.NestedCluster
+	s    *StepExecutor
+	ctx  context.Context
+	nc   *crd.NestedCluster
+	goal restartGoal
 }
 
-func (c *clusterRestarter) State(node string) (k8s.VMIRunsNestedVirt, error) {
-	return c.s.client.NestedVirtState(c.ctx, c.nc.Spec.Namespace, node)
+func (c *clusterRestarter) State(node string) (nodeState, error) {
+	if c.goal == goalEjectISO {
+		st, err := c.s.client.ISOState(c.ctx, c.nc.Spec.Namespace, node)
+		return nodeState{Running: st.Running, Done: !st.VMIHasISO}, err
+	}
+	st, err := c.s.client.NestedVirtState(c.ctx, c.nc.Spec.Namespace, node)
+	return nodeState{Running: st.Running, Done: st.HasFlag}, err
 }
-func (c *clusterRestarter) SetFlag(node string) error {
+func (c *clusterRestarter) Prepare(node string) error {
+	if c.goal == goalEjectISO {
+		return c.s.client.RemoveISOFromVM(c.ctx, c.nc.Spec.Namespace, node)
+	}
 	return c.s.client.EnableNestedVirtCPU(c.ctx, c.nc.Spec.Namespace, node)
 }
 func (c *clusterRestarter) Power(node string, on bool) error {

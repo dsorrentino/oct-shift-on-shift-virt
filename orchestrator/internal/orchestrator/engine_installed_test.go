@@ -26,7 +26,7 @@ import (
 func phaseEngine(objs ...runtime.Object) (*Engine, *kubefake.Clientset, *[]crd.ClusterPhase) {
 	cs := kubefake.NewSimpleClientset(objs...)
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-		map[schema.GroupVersionResource]string{nestedClusterGVR: "NestedClusterList"})
+		map[schema.GroupVersionResource]string{nestedClusterGVR: "NestedClusterList", testVMGVR: "VirtualMachineList"})
 	client := &k8s.Client{Clientset: cs, DynamicClient: dyn}
 	ran := &[]crd.ClusterPhase{}
 	e := &Engine{
