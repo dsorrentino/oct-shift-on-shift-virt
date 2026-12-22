@@ -25,7 +25,7 @@ This repository is an OCT extension. Build and release it as the guide says: **[
 
 Display name is **Shift-on-Shift Virt**.
 
-**Current version:** `0.8.3` (package.json / consolePlugin.version).
+**Current version:** `0.9.0` (package.json / consolePlugin.version).
 
 ## Architecture
 
@@ -256,7 +256,7 @@ Import from `@patternfly/react-core` ^6. Do **not** import PatternFly CSS. Prefi
 
 | Image | Current version | Quay repo |
 | --- | --- | --- |
-| `oct-shift-on-shift-virt-orchestrator` | **0.8.3** | `quay.io/openshift-community-tools/oct-shift-on-shift-virt-orchestrator` |
+| `oct-shift-on-shift-virt-orchestrator` | **0.9.0** | `quay.io/openshift-community-tools/oct-shift-on-shift-virt-orchestrator` |
 | `sos-installer-helper` | **4.22** | `quay.io/openshift-community-tools/sos-installer-helper` (Jobs: `oc`, `openshift-install`, `python3`) |
 | `sos-ssh-helper` | **1.0.0** | `quay.io/openshift-community-tools/sos-ssh-helper` (SSH Jobs; override `SSH_HELPER_IMAGE`). Must stay public: run `hack/check-images-public.sh` before releases. |
 
